@@ -1,0 +1,31 @@
+# opencode-le 自有持久卷：与其它实例完全隔离（各自 ns / 各自 PVC）。
+# Longhorn RWX：Recreate 滚动时旧 Pod 释放前新 Pod 可挂载，避免 RWO 卡 Pending。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-work
+  namespace: opencode-le
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/instance: opencode-le
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-data
+  namespace: opencode-le
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/instance: opencode-le
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi

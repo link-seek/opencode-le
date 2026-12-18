@@ -1,0 +1,192 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencode
+  namespace: opencode-le
+  labels:
+    app: opencode
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/instance: opencode-le
+    app.kubernetes.io/part-of: opencode
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: opencode
+  template:
+    metadata:
+      labels:
+        app: opencode
+        app.kubernetes.io/name: opencode
+        app.kubernetes.io/instance: opencode-le
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: swr-pull
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - host-192-168-1-76
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.link-seek/size
+                    operator: NotIn
+                    values:
+                      - small
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: opencode
+                namespaces:
+                  - opencode-team
+                  - opencode-xieyucheng
+                  - opencode-yingxin
+                  - opencode-le
+                topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: init-dirs
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:f1d8bbc236539eeee9cdf63868303b5f6e38617be77a1afbd078c8e641fa1869
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - mkdir -p /workspace /root/.local/share/opencode && chown root:root /workspace /root/.local/share/opencode || true
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 32Mi
+          volumeMounts:
+            - name: work
+              mountPath: /workspace
+            - name: data
+              mountPath: /root/.local/share/opencode
+      containers:
+        - name: opencode
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:f1d8bbc236539eeee9cdf63868303b5f6e38617be77a1afbd078c8e641fa1869
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - /entrypoint/entrypoint.sh
+          args:
+            - serve
+            - --port
+            - "4097"
+            - --hostname
+            - 0.0.0.0
+          env:
+            - name: PIPELINE_MANAGED
+              value: "true"
+            # 模型网关（opencode-go 脱敏代理）
+            - name: LITELLM_BASE_URL
+              value: http://opencode-go-policy.gateway.svc.cluster.local:14002
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: LITELLM_API_KEY
+            # OpenDesign Go（corouter）上游，走自家脱敏网关；key 为 opendesign 的 key
+            - name: COROUTER_BASE_URL
+              value: http://opendesign-go-policy.gateway.svc.cluster.local:14003
+            - name: COROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: COROUTER_API_KEY
+            - name: OPENCODE_SERVER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: OPENCODE_SERVER_PASSWORD
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: GH_TOKEN
+            # 浏览器复用 gateway/browserless（不单独起 sidecar）
+            - name: BROWSER_CDP_URL
+              value: ws://browserless.gateway.svc.cluster.local:3000/chromium
+            - name: OPEN_DESIGN_BROWSER_URL
+              value: http://browserless.gateway.svc.cluster.local:3000
+            # 长期记忆：共享 cognee-trial 服务 + le 独立账号/独立数据集 u_le
+            - name: COGNEE_BASE_URL
+              value: http://cognee.cognee-trial.svc.cluster.local:8001
+            - name: COGNEE_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: COGNEE_USERS
+            - name: COGNEE_DEFAULT_USER
+              value: le
+            - name: COGNEE_ALLOW_DEFAULT_IDENTITY
+              value: "1"
+            - name: COGNEE_IDLE_DEBOUNCE_MS
+              value: "60000"
+            - name: COGNEE_MIN_TRANSCRIPT_CHARS
+              value: "80"
+            - name: COGNEE_DEBUG
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 4097
+              protocol: TCP
+            - name: ssh
+              containerPort: 2222
+              protocol: TCP
+          resources:
+            limits:
+              cpu: "3"
+              memory: 8Gi
+            requests:
+              cpu: 150m
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 4097
+              scheme: HTTP
+            initialDelaySeconds: 90
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 4097
+              scheme: HTTP
+            initialDelaySeconds: 180
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: work
+              mountPath: /workspace
+            - name: data
+              mountPath: /root/.local/share/opencode
+            - name: entrypoint
+              mountPath: /entrypoint
+      volumes:
+        - name: work
+          persistentVolumeClaim:
+            claimName: opencode-work
+        - name: data
+          persistentVolumeClaim:
+            claimName: opencode-data
+        - name: entrypoint
+          configMap:
+            name: opencode-entrypoint
+            defaultMode: 493

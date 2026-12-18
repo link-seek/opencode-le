@@ -1,0 +1,43 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: opencode-le
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: opencode-root
+  namespace: opencode-le
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`le.linkseek.net.cn`)
+      services:
+        - name: opencode
+          port: 4097
+  tls:
+    secretName: le-linkseek-tls
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: opencode-root-web
+  namespace: opencode-le
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`le.linkseek.net.cn`)
+      middlewares:
+        - name: redirect-https
+      services:
+        - name: opencode
+          port: 4097

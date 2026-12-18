@@ -1,0 +1,15 @@
+# linkseek.net.cn 不在 *.xieyucheng.top 通配符内，单独签证书（DNS-01，与 litellm/yingxin 同模式）。
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: le-linkseek
+  namespace: opencode-le
+spec:
+  dnsNames:
+    - le.linkseek.net.cn
+  secretName: le-linkseek-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-cloudflare
+  usages:
+    - server auth
