@@ -9,6 +9,7 @@
                                                    → k8s-platform/clusters/prod/catalog/opencode-le.yaml（只写 URL + path ./）
                                                    → Flux OCIRepository + Kustomization → 滚动
 入口：le.linkseek.net.cn → A 120.77.76.20（Traefik / talos-ali-sz）→ IngressRoute → Service opencode:4097
+诊断/备用：le.xieyucheng.top（同服务，默认通配符证书），用于客户端对 linkseek.net.cn 域名策略异常时绕行。
 ```
 
 ## 隔离边界
