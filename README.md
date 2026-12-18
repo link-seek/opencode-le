@@ -32,7 +32,25 @@ Secrets 播种（bootstrap 阶段）；后续可迁入 Infisical（`infisical-mi
 | `LITELLM_API_KEY` | org secret `OPENCODE_API_KEY` |
 | `OPENCODE_SERVER_PASSWORD` | org secret `PROD_OPENCODE_SERVER_PASSWORD` |
 | `GH_TOKEN` | org secret `PROD_GH_TOKEN` |
-| `COGNEE_USERS` | `le` 专用 Cognee 账号 JSON（repo secret） |
+| `COGNEE_USERS` | `le` 专用 Cognee 账号 JSON（talos-prod repo secret `LE_COGNEE_USERS`） |
+
+### bootstrap 命令（值不进日志）
+
+```bash
+# env_template 只含占位符，不含值
+gh workflow run seed-k8s-secret.yml -R link-seek/talos-prod \
+  -f namespace=opencode-le -f secret_name=opencode-le-env \
+  -f create_swr_pull=true -f dry_run=false \
+  -f env_template='COROUTER_API_KEY=__OPENDESIGN_KEY__
+LITELLM_API_KEY=__OPENCODE_API_KEY__
+OPENCODE_SERVER_PASSWORD=__PROD_OPENCODE_SERVER_PASSWORD__
+GH_TOKEN=__PROD_GH_TOKEN__
+COGNEE_USERS=__LE_COGNEE_USERS__'
+```
+
+`COGNEE_USERS` 是 `{"le":{"email":"le@link-seek.dev","password":"..."}}`，账号在 Cognee
+`/api/v1/auth/register` 注册、数据集 `u_le` 独立；插件走单用户直连模式（不共享 broker token）。
+
 
 ## 发布 / 升级
 

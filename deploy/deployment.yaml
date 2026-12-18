@@ -91,6 +91,11 @@ spec:
           env:
             - name: PIPELINE_MANAGED
               value: "true"
+            # 精简实例不带华为云 key：显式空值，避免 entrypoint 的 set -u 报错噪音
+            - name: HCLOUD_AK
+              value: ""
+            - name: HCLOUD_SK
+              value: ""
             # 模型网关（opencode-go 脱敏代理）
             - name: LITELLM_BASE_URL
               value: http://opencode-go-policy.gateway.svc.cluster.local:14002
