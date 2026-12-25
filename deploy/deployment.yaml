@@ -57,7 +57,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       initContainers:
         - name: init-dirs
-          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:f1d8bbc236539eeee9cdf63868303b5f6e38617be77a1afbd078c8e641fa1869
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:19b291fb87e6e7b44d065651b062cdbb06ed814b533a36e7564083c085606e68
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -77,7 +77,7 @@ spec:
               mountPath: /root/.local/share/opencode
       containers:
         - name: opencode
-          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:f1d8bbc236539eeee9cdf63868303b5f6e38617be77a1afbd078c8e641fa1869
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:19b291fb87e6e7b44d065651b062cdbb06ed814b533a36e7564083c085606e68
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
