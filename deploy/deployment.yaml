@@ -57,7 +57,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       initContainers:
         - name: init-dirs
-          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:19b291fb87e6e7b44d065651b062cdbb06ed814b533a36e7564083c085606e68
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:932204df1d498440ff97a683baa12372d876a73b3120e2bb4f8bd81622918ba4
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -77,7 +77,7 @@ spec:
               mountPath: /root/.local/share/opencode
       containers:
         - name: opencode
-          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:19b291fb87e6e7b44d065651b062cdbb06ed814b533a36e7564083c085606e68
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:932204df1d498440ff97a683baa12372d876a73b3120e2bb4f8bd81622918ba4
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -130,6 +130,8 @@ spec:
             # 长期记忆：共享 cognee-trial 服务 + le 独立账号/独立数据集 u_le
             - name: COGNEE_BASE_URL
               value: http://cognee.cognee-trial.svc.cluster.local:8001
+            - name: COGNEE_CAPTURE_MODE
+              value: add
             - name: COGNEE_USERS
               valueFrom:
                 secretKeyRef:

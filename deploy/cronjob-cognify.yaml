@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cognee-cognify-schedule
+  namespace: opencode-le
+  labels:
+    app.kubernetes.io/part-of: opencode
+data:
+  cognify-retry.py: "\"\"\"Cognee 定时 cognify（CronJob 入口）。\n\n背景：生产插件在 COGNEE_CAPTURE_MODE=add 下，idle 捕获只调 /api/v1/add\n（仅落 raw data），不做切片/embedding/建图；graph 构建只在固定时刻由本\nCronJob 触发（CronJob schedule: UTC 04:00/16:00 = 北京时间 12:00/00:00）。\nCognee 的 cognify 失败（OpenDesign 524 / tier_limit_exceeded）后 pipeline\nrun 停在 DATASET_PROCESSING_ERRORED，同样需要显式再调 /api/v1/cognify。\n本脚本每次 tick：\n  1. 用 COGNEE_USERS（token-broker 同一份 secret）逐用户登录；\n  2. 读 /api/v1/datasets 与 /api/v1/datasets/status；\n  3. 对每个 dataset：仅在 DATASET_PROCESSING_STARTED 时跳过；\n     COMPLETED / ERRORED / 其它状态都发起一次限流 cognify\n     （dataPerBatch=1, chunksPerBatch=1），把新增 raw data 建图并重试失败任务；\n  4. 不做删除，不改配置。\n\"\"\"\nimport json\nimport os\nimport sys\nimport urllib.error\nimport urllib.parse\nimport urllib.request\n\nBASE = os.environ.get(\"COGNEE_API_URL\", \"http://cognee.cognee-trial.svc.cluster.local:8001\").rstrip(\"/\")\nUSERS_RAW = os.environ.get(\"COGNEE_USERS\", \"{}\")\nONLY_USERS = [x.strip() for x in os.environ.get(\"RETRY_USERS\", \"xieyucheng\").split(\",\") if x.strip()]\nDATA_PER_BATCH = int(os.environ.get(\"COGNEE_DATA_PER_BATCH\", \"1\"))\nCHUNKS_PER_BATCH = int(os.environ.get(\"COGNEE_CHUNKS_PER_BATCH\", \"1\"))\nACTIVE_STATES = {\"DATASET_PROCESSING_STARTED\"}\n\n\ndef req(path, token=None, method=\"GET\", body=None, timeout=45):\n    headers = {}\n    data = None\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if body is not None:\n        data = json.dumps(body).encode()\n        headers[\"Content-Type\"] = \"application/json\"\n    r = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)\n    with urllib.request.urlopen(r, timeout=timeout) as resp:\n        raw = resp.read()\n        if not raw:\n            return resp.status, None\n        try:\n            return resp.status, json.loads(raw)\n        except Exception:\n            return resp.status, raw[:200]\n\n\ndef login(user):\n    form = urllib.parse.urlencode({\"username\": user[\"email\"], \"password\": user[\"password\"]}).encode()\n    r = urllib.request.Request(\n        BASE + \"/api/v1/auth/login\",\n        data=form,\n        headers={\"Content-Type\": \"application/x-www-form-urlencoded\"},\n        method=\"POST\",\n    )\n    with urllib.request.urlopen(r, timeout=45) as resp:\n        return json.loads(resp.read())[\"access_token\"]\n\n\ndef main():\n    users = json.loads(USERS_RAW)\n    names = ONLY_USERS or list(users.keys())\n    started = 0\n    for name in names:\n        user = users.get(name)\n        if not user or not user.get(\"email\") or not user.get(\"password\"):\n            print(f\"[skip] user {name}: missing email/password\", flush=True)\n            continue\n        try:\n            tok = login(user)\n        except Exception as exc:\n            print(f\"[warn] {name}: login failed: {type(exc).__name__}: {str(exc)[:120]}\", flush=True)\n            continue\n        try:\n            _, datasets = req(\"/api/v1/datasets\", tok)\n            _, status = req(\"/api/v1/datasets/status\", tok)\n        except Exception as exc:\n            print(f\"[warn] {name}: list failed: {type(exc).__name__}: {str(exc)[:120]}\", flush=True)\n            continue\n        status = status or {}\n        for ds in datasets or []:\n            ds_id = ds.get(\"id\")\n            ds_name = ds.get(\"name\")\n            st = status.get(ds_id)\n            if st in ACTIVE_STATES:\n                print(f\"[skip] {name}/{ds_name}: {st} (in progress)\", flush=True)\n                continue\n            body = {\n                \"dataset_ids\": [ds_id],\n                \"run_in_background\": True,\n                \"dataPerBatch\": DATA_PER_BATCH,\n                \"chunksPerBatch\": CHUNKS_PER_BATCH,\n            }\n            try:\n                code, resp = req(\"/api/v1/cognify\", tok, method=\"POST\", body=body)\n                started += 1\n                print(\n                    f\"[cognify] {name}/{ds_name}: {st} -> HTTP {code} dataPerBatch={DATA_PER_BATCH} chunksPerBatch={CHUNKS_PER_BATCH} resp={str(resp)[:160]}\",\n                    flush=True,\n                )\n            except Exception as exc:\n                print(f\"[warn] {name}/{ds_name}: cognify failed: {type(exc).__name__}: {str(exc)[:160]}\", flush=True)\n    print(f\"done: cognify_started={started}\", flush=True)\n\n\nif __name__ == \"__main__\":\n    try:\n        main()\n    except Exception as exc:\n        print(f\"FATAL: {type(exc).__name__}: {exc}\", file=sys.stderr, flush=True)\n        sys.exit(1)\n"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cognee-cognify-schedule
+  namespace: opencode-le
+  labels:
+    app.kubernetes.io/part-of: opencode
+spec:
+  schedule: 0 4,16 * * *
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app: cognee-cognify-schedule
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: cognify
+            image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:932204df1d498440ff97a683baa12372d876a73b3120e2bb4f8bd81622918ba4
+            command:
+            - python3
+            - /scripts/cognify-retry.py
+            env:
+            - name: COGNEE_API_URL
+              value: http://cognee.cognee-trial.svc.cluster.local:8001
+            - name: COGNEE_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-le-env
+                  key: COGNEE_USERS
+            - name: RETRY_USERS
+              value: ''
+            - name: COGNEE_DATA_PER_BATCH
+              value: '1'
+            - name: COGNEE_CHUNKS_PER_BATCH
+              value: '1'
+            volumeMounts:
+            - name: script
+              mountPath: /scripts
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
+          volumes:
+          - name: script
+            configMap:
+              name: cognee-cognify-schedule
